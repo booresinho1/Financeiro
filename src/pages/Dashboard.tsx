@@ -12,6 +12,7 @@ import {
   CalendarDays,
   PieChart,
   CreditCard,
+  FileText,
   type LucideIcon,
 } from 'lucide-react'
 import {
@@ -51,6 +52,8 @@ import { useChartColors } from '@/lib/chartTheme'
 import { detalheDespesas, type Detalhe } from '@/lib/detalhes'
 import { calcularCaixa, resumirOrcamentos, somarDias, type LinhaOrcamento } from '@/lib/inicio'
 import { hojeIso, somarMeses } from '@/lib/datas'
+import { montarRelatorio } from '@/lib/relatorio'
+import { abrirRelatorio, relatorioHtml } from '@/lib/relatorioHtml'
 
 const MESES = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -303,6 +306,26 @@ export function Dashboard() {
     [contas, metas]
   )
 
+  function gerarRelatorio() {
+    const relatorio = montarRelatorio({
+      hoje,
+      caixa,
+      cartoes,
+      contas,
+      despesas,
+      entradas,
+      movimentacoes,
+      custosFixos,
+      pagamentos: pagamentosCustosFixos,
+      parcelas,
+      dividas,
+      orcamentos,
+      pendentes: pendentes.length,
+    })
+    if (!abrirRelatorio(relatorioHtml(relatorio)))
+      window.alert('O navegador bloqueou a janela do relatório. Libere os pop-ups deste site e tente de novo.')
+  }
+
   // --- modais de detalhe ---
   function abrirOrcamento(l: LinhaOrcamento) {
     const titulo = l.subcategoria ? `${l.categoria} / ${l.subcategoria}` : l.categoria
@@ -352,8 +375,7 @@ export function Dashboard() {
 
   return (
     <>
-      {alertas.length > 0 && (
-        <div className="flex flex-wrap gap-2 mb-5">
+      <div className="flex flex-wrap items-start gap-2 mb-5">
           {alertas.map((a) => (
             <Link
               key={a.id}
@@ -372,8 +394,19 @@ export function Dashboard() {
               <ArrowUpRight className="h-3.5 w-3.5 text-ink-faint transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-ink" />
             </Link>
           ))}
-        </div>
-      )}
+          <button
+            type="button"
+            onClick={gerarRelatorio}
+            disabled={carregandoCaixa}
+            title="Abre o relatório do mês para salvar em PDF"
+            className="group ml-auto flex items-center gap-2 rounded-full border border-line bg-surface py-1.5 pl-1.5 pr-3.5 text-xs font-semibold text-ink shadow-card transition-all hover:-translate-y-px hover:shadow-md disabled:cursor-wait disabled:opacity-60"
+          >
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-soft text-brand">
+              <FileText className="h-3.5 w-3.5" />
+            </span>
+            {carregandoCaixa ? 'Carregando…' : 'Gerar relatório'}
+          </button>
+      </div>
 
       <div className="space-y-4">
         <CabecalhoDre mes={periodo} onMes={setPeriodo} d={dreMes} />

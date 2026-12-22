@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Landmark, RefreshCw, Plus, Check, X, Unplug, Link2, Tags, HandCoins, Sparkles } from 'lucide-react'
 import { PluggyConnect } from 'react-pluggy-connect'
 import { PageHeader } from '@/components/ui/PageHeader'
@@ -41,6 +41,8 @@ const TIPOS_DE_CONTA = [
   { id: 'CREDIT', nome: 'Cartão de crédito' },
   { id: 'BANK', nome: 'Conta corrente' },
 ]
+
+const INTERVALO_AUTO_SYNC_MS = 10 * 60_000
 
 export function Bancos() {
   const {
@@ -174,6 +176,28 @@ export function Bancos() {
     const novas = await sincronizar({ desde, tipos })
     if (novas !== null) setMensagem(`${novas} nova(s) transação(ões) na fila.`)
   }
+
+  // sincroniza sozinho ao abrir a tela e a cada 10 min enquanto ela estiver aberta
+  const autoSync = useRef<() => void>(() => {})
+  autoSync.current = async () => {
+    if (sincronizando || itens.length === 0 || !desde || tipos.length === 0 || document.hidden) return
+    const novas = await sincronizar({ desde, tipos })
+    if (novas) setMensagem(`${novas} nova(s) transação(ões) na fila.`)
+  }
+  const temConexao = itens.length > 0
+  const primeiraSync = useRef(true)
+  useEffect(() => {
+    // o carregamento reativa `carregando` a cada sincronização: só a primeira vez dispara na hora
+    if (carregando || !temConexao) return
+    if (primeiraSync.current) {
+      primeiraSync.current = false
+      autoSync.current()
+    }
+  }, [carregando, temConexao])
+  useEffect(() => {
+    const id = setInterval(() => autoSync.current(), INTERVALO_AUTO_SYNC_MS)
+    return () => clearInterval(id)
+  }, [])
 
   function alternarTipo(id: string) {
     setTipos((atual) => (atual.includes(id) ? atual.filter((t) => t !== id) : [...atual, id]))
