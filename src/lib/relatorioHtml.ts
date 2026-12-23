@@ -170,6 +170,21 @@ function cascata(r: Relatorio): { resposta: string; grafico: string } {
   return { resposta, grafico: svg(W, H, s) }
 }
 
+/**
+ * Quanto dá para gastar por dia: o resultado do mês (o "Resultado de <mês>" do Início) dividido
+ * pelos dias que faltam. No ritmo de gasto atual, o dinheiro dá enquanto o gasto acumulado cabe nele.
+ */
+function porDiaDoResultado(r: Relatorio) {
+  const c = r.caixa
+  const base = Math.max(r.dre.resultado[1], 0)
+  const porDia = base / Math.max(c.diasRestantes, 1)
+  const diaOk = (data: string) => porDia > 0 && c.gastoDiario * (diasEntre(r.hoje, data) + 1) <= base + 0.5
+  // último dia em que ainda dá, se o ritmo não chega ao fim do mês
+  const diasQueDa = c.gastoDiario > 0 ? Math.floor((base + 0.5) / c.gastoDiario) : Infinity
+  const acabaEm = diasQueDa < c.diasRestantes ? (diasQueDa > 0 ? somarDias(r.hoje, diasQueDa - 1) : null) : undefined
+  return { base, porDia, diaOk, acabaEm, falta: diasQueDa < c.diasRestantes }
+}
+
 function status(r: Relatorio): string {
   const c = r.caixa
   const vencidas = r.contas.filter((v) => v.vencido)
@@ -180,22 +195,22 @@ function status(r: Relatorio): string {
     l.subcategoria ? `${nome(l.categoria)} / ${nome(l.subcategoria)}` : nome(l.categoria)
 
   let nivel: 'bom' | 'atencao' | 'ruim' = 'bom'
-  let frase = 'Fecha no azul e o gasto do dia a dia cabe na sobra'
-  if (c.sobra < 0) {
+  const pd = porDiaDoResultado(r)
+  let frase = `Pode gastar ${brl(pd.porDia)} por dia e o seu ritmo cabe no resultado`
+  if (r.dre.resultado[1] < 0) {
     nivel = 'ruim'
-    frase = `As contas do mês passam do que você tem em ${brl(-c.sobra)}`
-  } else if (c.faltaNoRitmo) {
+    frase = `O mês fecha no vermelho: faltam ${brl(-r.dre.resultado[1])}`
+  } else if (pd.falta) {
     nivel = 'ruim'
-    frase = `No ritmo de gasto atual, o dinheiro acaba por volta de ${dm(c.acabaEm ?? c.faltaNoRitmo.data)}`
+    frase = pd.acabaEm
+      ? `No ritmo de gasto atual (${brl(c.gastoDiario)}/dia), o resultado do mês dá até ${dm(pd.acabaEm)}`
+      : `No ritmo de gasto atual (${brl(c.gastoDiario)}/dia), o resultado do mês já não dá`
   } else if (vencidas.length) {
     nivel = 'atencao'
-    frase = `Fecha no azul, mas ${vencidas.length} ${plural(vencidas.length, 'conta venceu', 'contas venceram')}`
-  } else if (c.gastoDiario > c.porDia) {
-    nivel = 'atencao'
-    frase = 'Fecha no azul, mas o gasto do dia a dia passa do que cabe'
+    frase = `O ritmo cabe, mas ${vencidas.length} ${plural(vencidas.length, 'conta venceu', 'contas venceram')}`
   } else if (estouradas.length) {
     nivel = 'atencao'
-    frase = `Fecha no azul, mas ${nomeOrc(estouradas[0])} passou do orçamento`
+    frase = `O ritmo cabe, mas ${nomeOrc(estouradas[0])} passou do orçamento`
   }
   const sem = {
     bom: { cor: C.green, fundo: '#e3f6e9', icone: '✓', titulo: 'TUDO CERTO' },
@@ -260,8 +275,10 @@ function agenda(r: Relatorio): { resposta: string; grafico: string } {
     s += linha(i * cw - 1, 0, i * cw - 1, yC + hC + 4, `stroke="${C.line}" stroke-width="1.5"`)
   }
   // quanto dá para gastar em cada dia que falta no mês: verde enquanto o dinheiro dura no ritmo atual
-  const pontoDoDia = new Map(r.caixa.pontos.map((p) => [p.data, p]))
-  const valorDia = r.caixa.porDia >= 10_000 ? curto(r.caixa.porDia) : fmt(r.caixa.porDia)
+  // base: o resultado do mês (o mesmo "Resultado de <mês>" do Início), dividido pelos dias que faltam
+  const { base: baseDia, porDia: porDiaRes, diaOk } = porDiaDoResultado(r)
+  const valorDia = porDiaRes >= 10_000 ? curto(porDiaRes) : fmt(porDiaRes)
+  const noMes = (data: string) => data >= r.hoje && data <= r.caixa.fimDoMes
   // trilho: o que já passou fica rosado
   const xHoje = 3.5 * cw
   s += linha(cw / 2, yB, xHoje, yB, `stroke="${C.red}" stroke-width="3" opacity=".25" stroke-linecap="round"`)
@@ -280,10 +297,10 @@ function agenda(r: Relatorio): { resposta: string; grafico: string } {
     if (doDia) { fundo = cor; borda = cor; corNum = '#fff'; peso = 800 }
     if (ehHoje) { fundo = C.ink; borda = C.ink; corNum = '#fff'; peso = 800 }
     s += rect(x + 2, yC, cw - 4, hC, `rx="5" fill="${fundo}" stroke="${borda}" ${passado && !doDia ? 'opacity=".6"' : ''}`)
-    const ponto = pontoDoDia.get(data)
+    const ponto = noMes(data)
     s += t(cx, ponto ? yC + 14 : yC + 22, Number(data.slice(8, 10)), { fs: 9, c: corNum, w: peso })
     if (ponto) {
-      const ok = ponto.noRitmo >= 0 && r.caixa.porDia > 0
+      const ok = diaOk(data)
       s += rect(x + 5, yC + 20, cw - 10, 13, `rx="6.5" fill="${ok ? '#dcf5e4' : '#fde2df'}"`)
       s += t(cx, yC + 29.5, valorDia, { fs: 7.4, c: ok ? '#0f7a3d' : C.red, w: 800 })
     }
@@ -364,8 +381,8 @@ function agenda(r: Relatorio): { resposta: string; grafico: string } {
   const yl = fundoMax + 16
   const pilula = (x: number, ok: boolean) =>
     rect(x, yl - 9, 24, 12, `rx="6" fill="${ok ? '#dcf5e4' : '#fde2df'}"`) + t(x + 12, yl - 0.6, valorDia, { fs: 6.8, c: ok ? '#0f7a3d' : C.red, w: 800 })
-  let leg = pilula(0, true) + t(30, yl, `pode gastar por dia até ${dm(c.fimDoMes)} · ${c.diasRestantes} dias = ${brl(Math.max(c.sobra, 0))}`, { fs: 7.8, a: 'start', c: C.soft, w: 600 })
-  if (c.pontos.some((p) => p.noRitmo < 0) || c.porDia <= 0) {
+  let leg = pilula(0, true) + t(30, yl, `pode gastar por dia até ${dm(c.fimDoMes)} · resultado do mês ${brl(baseDia)} ÷ ${c.diasRestantes} dias`, { fs: 7.8, a: 'start', c: C.soft, w: 600 })
+  if (porDiaRes <= 0 || !diaOk(c.fimDoMes)) {
     const x2 = 330
     leg += pilula(x2, false) + t(x2 + 30, yl, c.gastoDiario > 0 ? `falta no seu ritmo (você gasta ${brl(c.gastoDiario)}/dia)` : 'falta', { fs: 7.8, a: 'start', c: C.red, w: 600 })
   } else if (c.gastoDiario > 0) {
@@ -996,7 +1013,7 @@ function pagina3(r: Relatorio): string {
   <div class="metodo">
     <div><b>Saldo em conta:</b> ${r.caixa.origemSaldo === 'banco' ? 'informado pelos bancos conectados (sem o cartão).' : 'calculado pelos seus lançamentos.'}</div>
     <div><b>Sobra do mês:</b> saldo + entradas previstas − contas e parcelas do mês${r.caixa.origemSaldo === 'banco' ? ' − fatura' : ''}.</div>
-    <div><b>Por dia:</b> a sobra dividida pelos dias que faltam no mês.</div>
+    <div><b>Por dia:</b> o resultado do mês dividido pelos dias que faltam.</div>
     <div><b>Projeção:</b> parte do saldo${r.caixa.origemSaldo === 'banco' ? ' menos a fatura' : ''}; soma entradas previstas (ou a média recebida), fixos, parcelas e a média de gasto dos últimos 3 meses.</div>
   </div>
 </section>`
