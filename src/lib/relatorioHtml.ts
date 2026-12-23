@@ -115,13 +115,7 @@ function cabecalho(r: Relatorio): string {
       <div><div class="rot2">Resultado previsto</div><div class="v ${res < 0 ? 'c-red' : 'c-brand'}">${brl(res)}</div>
         <div class="d">${entrou > 0 ? `${pct1((res / entrou) * 100)} do que entrou` : '&nbsp;'}</div></div>
     </div>
-  </header>
-  <div class="legenda">
-    <span><i style="background:${C.green}"></i>entra / dentro do previsto</span>
-    <span><i style="background:${C.red}"></i>sai / passou do limite</span>
-    <span><i style="background:${C.amber}"></i>atenção</span>
-    <span><i style="background:${C.brand}"></i>saldo</span>
-  </div>`
+  </header>`
 }
 
 function cascata(r: Relatorio): { resposta: string; grafico: string } {
@@ -230,8 +224,6 @@ function status(r: Relatorio): string {
     <div class="card status">
       <div class="semaforo"><div class="bola" style="background:${sem.cor};box-shadow:0 0 0 5px ${sem.fundo}">${sem.icone}</div>
         <div><b style="color:${sem.cor}">${sem.titulo}</b><span>${esc(frase)}</span></div></div>
-      <div class="porDia"><div class="v num">${brl(c.porDia)}<small> por dia</small></div>
-        <div class="d">até ${dm(c.fimDoMes)}${c.gastoDiario > 0 ? ` · você gasta ${brl(c.gastoDiario)}/dia` : ''}</div></div>
       <div><div class="q" style="margin-bottom:5px">O que fazer</div><ul class="acoes">${itens}</ul></div>
     </div>`
 }
@@ -247,7 +239,7 @@ function agenda(r: Relatorio): { resposta: string; grafico: string } {
   const ini = somarDias(r.hoje, -3)
   const cw = W / nDias
   const SEM = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S']
-  const yM = 9, yS = 22, yC = 27, hC = 22, yB = 66, y0 = 90, passo = 30, PW = 88, PH = 26, FOLGA = 5
+  const yM = 9, yS = 22, yC = 27, hC = 37, yB = 82, y0 = 106, passo = 30, PW = 88, PH = 26, FOLGA = 5
 
   // contas do mesmo dia viram uma bolha; vencidas antes da faixa ficam no primeiro dia
   const porDia = new Map<string, ContaAPagar[]>()
@@ -267,6 +259,9 @@ function agenda(r: Relatorio): { resposta: string; grafico: string } {
     s += t(i * cw + 2, yM, rotMes(somarDias(ini, i)), { fs: 7.5, a: 'start', c: C.faint, w: 700 })
     s += linha(i * cw - 1, 0, i * cw - 1, yC + hC + 4, `stroke="${C.line}" stroke-width="1.5"`)
   }
+  // quanto dá para gastar em cada dia que falta no mês: verde enquanto o dinheiro dura no ritmo atual
+  const pontoDoDia = new Map(r.caixa.pontos.map((p) => [p.data, p]))
+  const valorDia = r.caixa.porDia >= 10_000 ? curto(r.caixa.porDia) : fmt(r.caixa.porDia)
   // trilho: o que já passou fica rosado
   const xHoje = 3.5 * cw
   s += linha(cw / 2, yB, xHoje, yB, `stroke="${C.red}" stroke-width="3" opacity=".25" stroke-linecap="round"`)
@@ -285,7 +280,13 @@ function agenda(r: Relatorio): { resposta: string; grafico: string } {
     if (doDia) { fundo = cor; borda = cor; corNum = '#fff'; peso = 800 }
     if (ehHoje) { fundo = C.ink; borda = C.ink; corNum = '#fff'; peso = 800 }
     s += rect(x + 2, yC, cw - 4, hC, `rx="5" fill="${fundo}" stroke="${borda}" ${passado && !doDia ? 'opacity=".6"' : ''}`)
-    s += t(cx, yC + 15, Number(data.slice(8, 10)), { fs: 9, c: corNum, w: peso })
+    const ponto = pontoDoDia.get(data)
+    s += t(cx, ponto ? yC + 14 : yC + 22, Number(data.slice(8, 10)), { fs: 9, c: corNum, w: peso })
+    if (ponto) {
+      const ok = ponto.noRitmo >= 0 && r.caixa.porDia > 0
+      s += rect(x + 5, yC + 20, cw - 10, 13, `rx="6.5" fill="${ok ? '#dcf5e4' : '#fde2df'}"`)
+      s += t(cx, yC + 29.5, valorDia, { fs: 7.4, c: ok ? '#0f7a3d' : C.red, w: 800 })
+    }
     if (ehHoje) s += linha(cx, yC + hC, cx, yB + 6, `stroke="${C.ink}" stroke-width="1.5"`)
     if (doDia) {
       const valor = doDia.reduce((a, c) => a + c.valor, 0)
@@ -359,7 +360,19 @@ function agenda(r: Relatorio): { resposta: string; grafico: string } {
       (r.contas.length > 1 && maior.valor >= total * 0.4
         ? ` · <b class="c-amber">${esc(corta(maior.nome, 24))} é ${Math.round((maior.valor / total) * 100)}%</b>`
         : '')
-  return { resposta, grafico: svg(W, fundoMax + 3, s) }
+  const c = r.caixa
+  const yl = fundoMax + 16
+  const pilula = (x: number, ok: boolean) =>
+    rect(x, yl - 9, 24, 12, `rx="6" fill="${ok ? '#dcf5e4' : '#fde2df'}"`) + t(x + 12, yl - 0.6, valorDia, { fs: 6.8, c: ok ? '#0f7a3d' : C.red, w: 800 })
+  let leg = pilula(0, true) + t(30, yl, `pode gastar por dia até ${dm(c.fimDoMes)} · ${c.diasRestantes} dias = ${brl(Math.max(c.sobra, 0))}`, { fs: 7.8, a: 'start', c: C.soft, w: 600 })
+  if (c.pontos.some((p) => p.noRitmo < 0) || c.porDia <= 0) {
+    const x2 = 330
+    leg += pilula(x2, false) + t(x2 + 30, yl, c.gastoDiario > 0 ? `falta no seu ritmo (você gasta ${brl(c.gastoDiario)}/dia)` : 'falta', { fs: 7.8, a: 'start', c: C.red, w: 600 })
+  } else if (c.gastoDiario > 0) {
+    leg += t(W, yl, `você gasta ${brl(c.gastoDiario)}/dia · dá até o fim do mês`, { fs: 7.8, a: 'end', c: C.green, w: 600 })
+  }
+  s += leg
+  return { resposta, grafico: svg(W, yl + 4, s) }
 }
 
 /** Categorias do mês (lançadas), da maior para a menor. */
@@ -393,10 +406,10 @@ function cadaCem(r: Relatorio): { resposta: string; grafico: string } {
   const { fixos, parcelas, diaADia } = r.composicao
   const sobra = r.dre.resultado[1]
   const partes = [
-    { n: 'Contas fixas', v: fixos, cor: C.brand },
-    { n: 'Parcelas', v: parcelas, cor: '#3fb3a3' },
-    { n: 'Dia a dia', v: diaADia, cor: C.amber },
-    { n: sobra < 0 ? 'Faltou' : 'Sobra', v: Math.abs(sobra), cor: sobra < 0 ? C.red : C.green },
+    { n: 'Contas fixas', v: fixos, cor: C.brand, emoji: '🏠' },
+    { n: 'Parcelas', v: parcelas, cor: '#3fb3a3', emoji: '💳' },
+    { n: 'Dia a dia', v: diaADia, cor: C.amber, emoji: '🛒' },
+    { n: sobra < 0 ? 'Faltou' : 'Sobra', v: Math.abs(sobra), cor: sobra < 0 ? C.red : C.green, emoji: sobra < 0 ? '⚠️' : '💰' },
   ]
   const porCem = (v: number) => (v / entrou) * 100
   // no vermelho os quadradinhos dividem tudo que saiu, e a legenda mostra quanto faltou
@@ -416,9 +429,10 @@ function cadaCem(r: Relatorio): { resposta: string; grafico: string } {
   const lx = 138
   partes.forEach((p, i) => {
     const y = 4 + i * 25
-    s += `<circle cx="${lx + 4}" cy="${y + 4}" r="3.6" fill="${p.cor}"/>`
-    s += t(lx + 12, y + 7, p.n, { fs: 7.6, a: 'start' })
-    s += t(lx + 12, y + 19, `R$ ${fmt(porCem(p.v), 2)}`, { fs: 10.5, a: 'start', c: p.cor === C.amber ? C.amberTxt : p.cor === '#3fb3a3' ? '#23877a' : p.cor, w: 800 })
+    s += `<circle cx="${lx + 8}" cy="${y + 10}" r="9" fill="${p.cor}" opacity=".16"/>`
+    s += `<text x="${lx + 8}" y="${y + 13.6}" font-size="10" text-anchor="middle">${p.emoji}</text>`
+    s += t(lx + 22, y + 7, p.n, { fs: 7.6, a: 'start' })
+    s += t(lx + 22, y + 19, `R$ ${fmt(porCem(p.v), 2)}`, { fs: 10.5, a: 'start', c: p.cor === C.amber ? C.amberTxt : p.cor === '#3fb3a3' ? '#23877a' : p.cor, w: 800 })
   })
   const antes = r.dre.margem[0]
   const m = r.dre.margem[1]
@@ -431,16 +445,17 @@ function cadaCem(r: Relatorio): { resposta: string; grafico: string } {
 
   // regra 50/30/20 em três selos
   const regras = [
-    { n: 'Necessidades', v: porCem(fixos + parcelas), ref: 50, ok: porCem(fixos + parcelas) <= 50, dica: 'até' },
-    { n: 'Desejos', v: porCem(diaADia), ref: 30, ok: porCem(diaADia) <= 30, dica: 'até' },
-    { n: 'Guardar', v: porCem(sobra), ref: 20, ok: porCem(sobra) >= 20, dica: 'mín.' },
+    { n: 'Necessidades', emoji: '🏠', v: porCem(fixos + parcelas), ref: 50, ok: porCem(fixos + parcelas) <= 50, dica: 'até' },
+    { n: 'Desejos', emoji: '🎉', v: porCem(diaADia), ref: 30, ok: porCem(diaADia) <= 30, dica: 'até' },
+    { n: 'Guardar', emoji: '🐷', v: porCem(sobra), ref: 20, ok: porCem(sobra) >= 20, dica: 'mín.' },
   ]
   const sy = 134, sw = (W - 8) / 3
   regras.forEach((g, i) => {
     const x = i * (sw + 4)
     const cor = g.ok ? C.green : g.n === 'Guardar' && g.v < 0 ? C.red : C.amber
     s += rect(x, sy, sw, 34, `rx="8" fill="${cor}" opacity=".1"`)
-    s += t(x + 7, sy + 11, g.n.toUpperCase(), { fs: 6.2, a: 'start', c: cor === C.amber ? C.amberTxt : cor, w: 800 })
+    s += `<text x="${r1(x + 6)}" y="${sy + 12}" font-size="8">${g.emoji}</text>`
+    s += t(x + 18, sy + 11, g.n.toUpperCase(), { fs: 6.2, a: 'start', c: cor === C.amber ? C.amberTxt : cor, w: 800 })
     s += t(x + sw - 7, sy + 11, g.ok ? '✓' : '!', { fs: 8, a: 'end', c: cor === C.amber ? C.amberTxt : cor, w: 800 })
     s += t(x + 7, sy + 26, `${g.v < 0 ? '−' : ''}${fmt(g.v)}`, { fs: 11, a: 'start', c: C.ink, w: 800 })
     s += t(x + sw - 7, sy + 26, `${g.dica} ${g.ref}`, { fs: 7, a: 'end', c: C.faint, w: 600 })
@@ -539,7 +554,7 @@ function quedaDeParcela(r: Relatorio): { indice: number; nome: string } | null {
 
 function projecao(r: Relatorio): { resposta: string; grafico: string } {
   const p = r.projecao
-  const W = 690, H = 138, pl = 34, pr = 70, pt = 12, mid = 86
+  const W = 690, H = 126, pl = 34, pr = 70, pt = 12, mid = 76
   const xs = (i: number) => pl + ((W - pl - pr) * (i + 1.5)) / 13
   const saldos = [r.saldoFimDoMes, ...p.map((l) => l.saldo)]
   const passo = passoBonito((Math.max(...saldos, 0) - Math.min(...saldos, 0)) / 4 || 1)
@@ -602,7 +617,7 @@ function pagina1(r: Relatorio): string {
   return `
 <section class="pagina">
   ${cabecalho(r)}
-  <div class="linha l-hero" style="margin-top:5px">${card('Como fecho o mês?', cas)}${status(r)}</div>
+  <div class="linha l-hero">${card('Como fecho o mês?', cas)}${status(r)}</div>
   <div class="linha">${card('O que pagar e quando?', ag)}</div>
   <div class="linha l-trio">${card('Para onde vai cada R$ 100?', cem)}${card('Estou dentro do orçamento?', orc)}${card('Quanto falta das dívidas?', dv)}</div>
   <div class="linha">${card(`Como fico nos próximos ${r.projecao.length} meses?`, pj)}</div>
@@ -1032,7 +1047,7 @@ const ESTILO = `
   .semaforo .bola { width: 34px; height: 34px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 15pt; }
   .semaforo b { font-size: 13pt; letter-spacing: .3px; }
   .semaforo span { display: block; font-size: 8pt; color: var(--soft); }
-  .porDia { background: var(--brand-soft); border-radius: 10px; padding: 8px 12px; }
+  .porDia { background: var(--brand-soft); border-radius: 10px; padding: 9px 11px 7px; }
   .porDia .v { font-size: 20pt; font-weight: 800; color: var(--brand); letter-spacing: -.5px; line-height: 1.1; }
   .porDia .v small { font-size: 10pt; font-weight: 600; }
   .porDia .d { font-size: 8pt; color: var(--soft); }
